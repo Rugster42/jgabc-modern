@@ -1,0 +1,307 @@
+public
+src
+src/components
+src/core
+src/data
+src/utilsjgabc-modern/
+├─ package.json
+├─ tsconfig.json
+├─ vite.config.ts
+├─ index.html
+├─ README.md
+├─ public/
+│  └─ favicon.svg
+├─ src/
+│  ├─ main.ts
+│  ├─ app.css
+│  ├─ components/
+│  │  ├─ App.tsx
+│  │  ├─ ChantViewer.tsx
+│  │  ├─ GabcEditor.tsx
+│  │  └─ MassPropersSelector.tsx
+│  ├─ core/
+│  │  ├─ gabcTypes.ts
+│  │  ├─ gabcParser.ts
+│  │  ├─ chantLayout.ts
+│  │  └─ svgRenderer.ts
+│  ├─ data/
+│  │  ├─ ordinaries.json
+│  │  └─ propers.json
+│  └─ utils/
+│     └─ liturgicalCalendar.ts
+{
+  "name": "jgabc-modern",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint src --ext .ts,.tsx"
+  },
+  "dependencies": {
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^5.0.0",
+    "@vitejs/plugin-react-swc": "^3.5.0"
+  }
+}
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "baseUrl": "./src",
+    "paths": {
+      "@core/*": ["core/*"],
+      "@components/*": ["components/*"],
+      "@data/*": ["data/*"],
+      "@utils/*": ["utils/*"]
+    }
+  },
+  "include": ["src"]
+}
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { App } from './components/App';
+import './app.css';
+
+ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+import React, { useState } from 'react';
+import { GabcEditor } from './GabcEditor';
+import { ChantViewer } from './ChantViewer';
+import { MassPropersSelector } from './MassPropersSelector';
+import type { ParsedChant } from '@core/gabcTypes';
+import { parseGabc } from '@core/gabcParser';
+
+export const App: React.FC = () => {
+  const [gabc, setGabc] = useState<string>('c4(f) Do(mi)nus (,) vo(b)bis(c)cum.(d.)');
+  const [parsed, setParsed] = useState<ParsedChant | null>(null);
+
+  const handleGabcChange = (value: string) => {
+    setGabc(value);
+    setParsed(parseGabc(value));
+  };
+
+  return (
+    <div className="app">
+      <header>
+        <h1>jgabc Modern</h1>
+        <p>Experimental modern rewrite of a Gregorian chant engine.</p>
+      </header>
+
+      <main>
+        <section>
+          <MassPropersSelector onSelectGabc={handleGabcChange} />
+        </section>
+
+        <section className="layout">
+          <GabcEditor value={gabc} onChange={handleGabcChange} />
+          <ChantViewer parsed={parsed} />
+        </section>
+      </main>
+    </div>
+  );
+};
+export type Pitch = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g';
+
+export interface Note {
+  pitch: Pitch;
+  octave: number;
+  syllable: string;
+}
+
+export interface Neume {
+  notes: Note[];
+}
+
+export interface ParsedChant {
+  mode?: number;
+  clef?: string;
+  neumes: Neume[];
+}
+import type { ParsedChant, Neume, Note, Pitch } from './gabcTypes';
+
+const pitchRegex = /[a-g]/;
+
+export function parseGabc(gabc: string): ParsedChant {
+  const tokens = gabc.split(/\s+/);
+  const neumes: Neume[] = [];
+
+  for (const token of tokens) {
+    const match = token.match(pitchRegex);
+    if (!match) continue;
+
+    const pitch = match[0] as Pitch;
+    const note: Note = {
+      pitch,
+      octave: 4,
+      syllable: token
+    };
+
+    neumes.push({ notes: [note] });
+  }
+
+  return { neumes };
+}
+import type { ParsedChant } from './gabcTypes';
+
+export function renderChantToSvg(chant: ParsedChant | null): string {
+  if (!chant || chant.neumes.length === 0) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="80">
+      <text x="20" y="40" font-family="serif" font-size="16">No chant parsed yet.</text>
+    </svg>`;
+  }
+
+  const width = 600;
+  const height = 120;
+  const staffY = 60;
+
+  const notesSvg = chant.neumes
+    .map((neume, i) => {
+      const x = 40 + i * 40;
+      return neume.notes
+        .map(
+          () => `<circle cx="${x}" cy="${staffY}" r="4" fill="black" />`
+        )
+        .join('');
+    })
+    .join('');
+
+  const staffLines = [ -12, -6, 0, 6 ].map(
+    offset => `<line x1="20" y1="${staffY + offset}" x2="${width - 20}" y2="${staffY + offset}" stroke="black" stroke-width="1" />`
+  ).join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    ${staffLines}
+    ${notesSvg}
+  </svg>`;
+}
+import React from 'react';
+import type { ParsedChant } from '@core/gabcTypes';
+import { renderChantToSvg } from '@core/svgRenderer';
+
+interface Props {
+  parsed: ParsedChant | null;
+}
+
+export const ChantViewer: React.FC<Props> = ({ parsed }) => {
+  const svg = renderChantToSvg(parsed);
+
+  return (
+    <div className="chant-viewer">
+      <h2>Rendered Chant</h2>
+      <div
+        className="chant-svg"
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+    </div>
+  );
+};
+import React from 'react';
+
+interface Props {
+  value: string;
+  onChange: (value: string) => void;
+}
+
+export const GabcEditor: React.FC<Props> = ({ value, onChange }) => {
+  return (
+    <div className="gabc-editor">
+      <h2>GABC Editor</h2>
+      <textarea
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        rows={8}
+        spellCheck={false}
+      />
+    </div>
+  );
+};
+import React from 'react';
+import ordinaries from '@data/ordinaries.json';
+
+interface Props {
+  onSelectGabc: (gabc: string) => void;
+}
+
+export const MassPropersSelector: React.FC<Props> = ({ onSelectGabc }) => {
+  return (
+    <div className="mass-propers-selector">
+      <h2>Mass Ordinary</h2>
+      <select
+        onChange={e => {
+          const key = e.target.value;
+          if (!key) return;
+          const item = (ordinaries as any)[key];
+          if (item?.kyrie) onSelectGabc(item.kyrie);
+        }}
+      >
+        <option value="">Select a Mass</option>
+        <option value="massI">Mass I – Lux et origo</option>
+        <option value="massVIII">Mass VIII – Missa de Angelis</option>
+      </select>
+    </div>
+  );
+};
+{
+  "massI": {
+    "name": "Lux et origo",
+    "kyrie": "c4(f) Ky(gh)ri(f) e(fg) e.(f.)",
+    "gloria": "",
+    "sanctus": "",
+    "agnus": ""
+  },
+  "massVIII": {
+    "name": "Missa de Angelis",
+    "kyrie": "c4(f) Ky(gh)ri(f) e(fg) e.(f.)",
+    "gloria": "",
+    "sanctus": "",
+    "agnus": ""
+  }
+}
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+header {
+  margin-bottom: 1.5rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+textarea {
+  width: 100%;
+  font-family: monospace;
+}
+
+.chant-svg {
+  border: 1px solid #ccc;
+  padding: 0.5rem;
+  background: #fafafa;
+}
